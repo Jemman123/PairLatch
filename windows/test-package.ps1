@@ -17,10 +17,10 @@ function Invoke-PackageProcess($Path, $Arguments) {
     if ($process.ExitCode) { throw ('Package process exited with ' + $process.ExitCode) }
 }
 $install = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $target + '"'
-$previous = Join-Path $tempRoot 'RC2.exe'
-Invoke-WebRequest -Uri 'https://github.com/Jemman123/PairLatch/releases/download/v1.0.0-rc.2/PairLatch-Windows-x64-Setup.exe' -OutFile $previous
-if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '5b9d6aeea62bc4a1f4b1b2c044830d0ce2e912dccad76151b4676fc6b6fd3ec8') {
-    throw 'RC2 installer checksum mismatch.'
+$previous = Join-Path $tempRoot 'RC3.exe'
+Invoke-WebRequest -Uri 'https://github.com/Jemman123/PairLatch/releases/download/v1.0.0-rc.3/PairLatch-Windows-x64-Setup.exe' -OutFile $previous
+if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne 'b0c93d27f69cb9fcd0a1870441130f81c619869dbebaa9fcc9a011f9f9cd46d5') {
+    throw 'RC3 installer checksum mismatch.'
 }
 Invoke-PackageProcess $previous $install
 Invoke-PackageProcess $app '--self-test'
@@ -31,8 +31,8 @@ Set-Content -LiteralPath $pin -Value '{"host":"synthetic.local","user":"fixture"
 $pinHash = (Get-FileHash -LiteralPath $pin).Hash
 Invoke-PackageProcess $setup $install
 Invoke-PackageProcess $app '--self-test'
-if ((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne '1.0.0.7') {
-    throw 'The RC3 installer did not replace RC2.'
+if ((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne '1.0.0.8') {
+    throw 'The RC4 installer did not replace RC3.'
 }
 & $runtime -B -I (Join-Path $target 'update.py') --help
 if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $pin).Hash -ne $pinHash) {
@@ -42,4 +42,4 @@ Invoke-PackageProcess $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 if ((Test-Path -LiteralPath $app) -or (Get-Content -LiteralPath $sentinel) -ne 'synthetic') {
     throw 'Uninstall failed to preserve the synthetic exchange or remove the app.'
 }
-Write-Output 'Windows RC2-to-RC3 upgrade, updater startup, pairing preservation and uninstall checks passed.'
+Write-Output 'Windows RC3-to-RC4 upgrade, updater startup, pairing preservation and uninstall checks passed.'

@@ -13,8 +13,8 @@ using System.Text.RegularExpressions;
 [assembly:AssemblyProduct("PairLatch")]
 [assembly:AssemblyDescription("PairLatch")]
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.0.0.7")]
-[assembly:AssemblyInformationalVersion("1.0.0-rc.3")]
+[assembly:AssemblyFileVersion("1.0.0.8")]
+[assembly:AssemblyInformationalVersion("1.0.0-rc.4")]
 
 public class Vote
 {

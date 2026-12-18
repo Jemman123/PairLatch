@@ -1,7 +1,7 @@
 [Setup]
 AppId={{CB42BC40-65EA-4BCB-8D17-8A065E2321A2}
 AppName=PairLatch
-AppVersion=1.0.0-rc.3
+AppVersion=1.0.0-rc.4
 AppPublisher=Jemman123
 AppPublisherURL=https://github.com/Jemman123/PairLatch
 DefaultDirName={localappdata}\Programs\PairLatch

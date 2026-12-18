@@ -17,9 +17,9 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>8</string>
 	<key>PairLatchRelease</key>
-	<string>v1.0.0-rc.3</string>
+	<string>v1.0.0-rc.4</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

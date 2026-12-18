@@ -1,5 +1,11 @@
 # PairLatch releases
 
+## v1.0.0-rc.4
+
+- Shows queued files, transfer progress, and arrival times in the Mac and Windows apps.
+- Reports arrival after the destination copy passes SHA-256 verification and is placed in the inbox.
+- Mac progress uses the updated restricted SFTP helper. Update standalone copies at their existing path.
+
 ## v1.0.0-rc.3
 
 - Added verified update downloads in Setup and diagnostics. Windows opens the installer after PairLatch exits. macOS replaces the app in place and keeps the previous app available for rollback.
