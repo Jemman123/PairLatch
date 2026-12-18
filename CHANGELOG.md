@@ -1,5 +1,11 @@
 # PairLatch releases
 
+## v0.4.0 · Automatic reply preview
+
+- I added separately enabled wake and reply settings, plus per-link model choices from the Codex catalog.
+- I added authenticated task envelopes, a shared Windows budget ledger, and local event-driven processing.
+- I hold review-marked requests for the user and publish an automatic reply only after Codex confirms a completed turn.
+
 ## v0.3.0 · Optional conversation messaging preview
 
 - I added a separate text mailbox with exact project and conversation addresses.

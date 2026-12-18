@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 [assembly:AssemblyTitle("PairLatch")]
 [assembly:AssemblyProduct("PairLatch")]
 [assembly:AssemblyDescription("PairLatch")]
-[assembly:AssemblyVersion("0.3.0.0")]
+[assembly:AssemblyVersion("0.4.0.0")]
 
 public class Vote
 {

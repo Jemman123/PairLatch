@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pair_mailbox as mailbox
+import automation
 from codex_bridge import Codex
 
 ADDRESS = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}/[a-z0-9][a-z0-9_-]{0,31}")
@@ -93,14 +94,21 @@ class Bridge:
                 "body": body, "reply": reply}
 
     def validate(self, record, name):
-        if (type(record) is not dict or set(record) != {
-                "v", "id", "kind", "from", "to", "sender", "recipient", "body", "reply"}
-                or record["v"] != 1 or not valid(TOKEN, record["id"]) or name != record["id"] + ".msg"
+        if type(record) is not dict:
+            raise ValueError("Invalid message")
+        if record.get("v") == 2:
+            if not automation.authenticated(automation.load_key(self), record, int(automation.time.time())):
+                raise ValueError("Unverified or expired task message")
+            valid_kind = record["reply"] is None or valid(TOKEN, record["reply"])
+        else:
+            valid_kind = (set(record) == {"v", "id", "kind", "from", "to", "sender", "recipient", "body", "reply"}
+                          and record["v"] == 1
+                          and ((record["kind"] == "reply" and valid(TOKEN, record["reply"]))
+                               or (record["kind"] == "note" and record["reply"] is None)))
+        if (not valid_kind or not valid(TOKEN, record["id"]) or name != record["id"] + ".msg"
                 or record["from"] != self.peer or record["to"] != self.side
                 or not valid(ADDRESS, record["sender"]) or not valid(ADDRESS, record["recipient"])
-                or not isinstance(record["body"], str) or not 0 < len(record["body"]) <= 4000
-                or not ((record["kind"] == "reply" and valid(TOKEN, record["reply"]))
-                        or (record["kind"] == "note" and record["reply"] is None))):
+                or not isinstance(record["body"], str) or not 0 < len(record["body"]) <= 4000):
             raise ValueError("Invalid message")
 
     def remember(self, db, record, direction):
@@ -116,11 +124,12 @@ class Bridge:
             raise ValueError("Unknown message")
         return row
 
-    def send(self, address, body, reply=None):
+    def send(self, address, body, reply=None, kind=None, scope="text"):
         self.ready()
         if not 0 < len(body) <= 4000:
             raise ValueError("Enter 1–4,000 characters")
         with closing(self.db()) as db:
+            source = None
             if reply:
                 source = json.loads(self.sent(db, reply, "in")["record"])
                 address = source["recipient"]
@@ -128,6 +137,10 @@ class Bridge:
             else:
                 peer = self.mapping(db, address)["peer"]
             record = self.record(address, peer, body, reply)
+            if kind:
+                if source and source.get("v") != 2:
+                    raise ValueError("Continuation requires an authenticated task or result")
+                record = automation.signed(self, record, kind, scope, source["task"] if source else None)
             with db:
                 self.remember(db, record, "out")
             self.flush(db)
@@ -149,6 +162,8 @@ class Bridge:
             source = json.loads(self.sent(db, record["reply"], "out")["record"])
             if (source["sender"], source["recipient"]) != (record["recipient"], record["sender"]):
                 raise ValueError("Reply does not match the original sender and recipient")
+            if record["v"] == 2 and (source.get("v") != 2 or source["task"] != record["task"]):
+                raise ValueError("Continuation does not match the original task")
         with db:
             self.remember(db, record, "in")
         return record
@@ -194,6 +209,7 @@ def main():
     for name in ("send", "reply", "deliver"):
         command = sub.add_parser(name)
         command.add_argument("target")
+    automation.configure_commands(sub)
     args = parser.parse_args()
     bridge = Bridge(Path.home())
     try:
@@ -208,9 +224,11 @@ def main():
             print(json.dumps(bridge.receive(), ensure_ascii=True, indent=2))
         elif args.command == "deliver":
             bridge.deliver(args.target)
-        else:
+        elif args.command in ("send", "reply"):
             body = sys.stdin.read(4001)
             print(bridge.send(args.target, body, args.target if args.command == "reply" else None))
+        else:
+            automation.command(bridge, args, sys.stdin)
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.exit(1, str(error) + "\n")
 

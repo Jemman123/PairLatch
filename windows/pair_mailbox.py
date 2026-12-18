@@ -91,7 +91,7 @@ def upload(sftp, path, data, check):
             pass
 
 
-def relay(sftp, control, remote, check):
+def relay(sftp, control, remote, check, authorize=lambda data, inbound: data):
     local = control / "messages"
     other = remote + "/messages"
     try:
@@ -114,7 +114,7 @@ def relay(sftp, control, remote, check):
         try:
             data = read(entry)
             check(True)
-            if upload(sftp, other + "/in/" + entry.name, data, check):
+            if upload(sftp, other + "/in/" + entry.name, authorize(data, False), check):
                 entry.unlink()
         except (FileNotFoundError, FileExistsError, ValueError):
             continue
@@ -123,7 +123,7 @@ def relay(sftp, control, remote, check):
             continue
         try:
             path = other + "/out/" + name
-            data = remote_read(sftp, path)
+            data = authorize(remote_read(sftp, path), True)
             target = local / "in" / name
             check(True)
             if publish(target, data) or read(target) == data:

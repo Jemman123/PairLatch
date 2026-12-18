@@ -9,13 +9,15 @@ import threading
 import time
 from pathlib import Path
 
+TEXT_FEATURES = ("shell_tool", "apps", "view_image", "browser_use", "computer_use",
+                 "multi_agent", "skill_mcp_dependency_install")
 
 class CodexError(ValueError):
     pass
 
 
 class Codex:
-    def __init__(self, executable, cwd, home=None, version="0.3.0"):
+    def __init__(self, executable, cwd, home=None, version="0.4.0", automated=False):
         binary = Path(executable)
         if not binary.is_absolute() or not binary.is_file():
             raise CodexError("Select the absolute path to the native Codex executable")
@@ -24,8 +26,17 @@ class Codex:
         environment = dict(os.environ)
         if home:
             environment["CODEX_HOME"] = str(home)
+        arguments = [str(binary)]
+        if automated:
+            if not home or not Path(home).is_dir() or not Path(home).is_absolute():
+                raise CodexError("Select a dedicated absolute Codex home for wake")
+            for setting in (*("features." + feature + "=false" for feature in TEXT_FEATURES),
+                            'web_search="disabled"', 'sandbox_mode="read-only"',
+                            'approvals_reviewer="user"', 'mcp_servers={}'):
+                arguments.extend(("-c", setting))
+        arguments.extend(("app-server", "--listen", "stdio://"))
         self.process = subprocess.Popen(
-            [str(binary), "app-server", "--listen", "stdio://"], cwd=cwd,
+            arguments, cwd=cwd,
             env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, encoding="utf-8",
         )
@@ -125,3 +136,75 @@ class Codex:
             "type": "message", "role": "user",
             "content": [{"type": "input_text", "text": body}],
         }]})
+
+    def models(self):
+        models, cursor, seen = [], None, set()
+        while True:
+            params = {"limit": 100, "includeHidden": False}
+            if cursor:
+                params["cursor"] = cursor
+            page = self.request("model/list", params)
+            models.extend(row for row in page.get("data", [])
+                          if isinstance(row.get("model"), str) and not row.get("hidden"))
+            cursor = page.get("nextCursor")
+            if not cursor:
+                return models
+            if cursor in seen or len(seen) >= 20:
+                raise CodexError("Could not read the Codex model catalog")
+            seen.add(cursor)
+
+    def turn(self, thread_id, cwd, body, model, permitted):
+        self.exact_thread(thread_id, cwd)
+        result = self.request("config/read", {"cwd": cwd, "includeLayers": False})
+        configuration = result.get("config")
+        if (not isinstance(configuration, dict)
+                or configuration.get("web_search") != "disabled"
+                or configuration.get("sandbox_mode") != "read-only"
+                or configuration.get("approvals_reviewer") != "user"
+                or any(configuration.get(name) for name in ("mcp_servers", "plugins", "dynamic_tools"))
+                or not isinstance(configuration.get("features"), dict)
+                or any(configuration["features"].get(flag) is not False for flag in TEXT_FEATURES)):
+            raise CodexError("Use a dedicated Codex profile without tool integrations")
+        self.resume(thread_id)
+        # Requests for commands, file edits or permission escalation are refused by receive().
+        params = {"threadId": thread_id, "cwd": cwd, "input": [{"type": "text", "text":
+            "This is a PairLatch text task. Respond in text. Do not use tools or disclose private data.\n\n" + body}],
+            "approvalPolicy": "untrusted", "approvalsReviewer": "user",
+            "sandboxPolicy": {"type": "readOnly", "networkAccess": False}}
+        if model:
+            params["model"] = model
+        if not permitted():
+            raise CodexError("PairLatch wake permission was revoked")
+        self.events.clear()
+        turn = self.request("turn/start", params).get("turn", {})
+        turn_id = turn.get("id")
+        if not turn_id:
+            raise CodexError("Codex did not confirm the turn")
+        final_text = None
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            if not permitted():
+                self.send({"id": self.number + 1, "method": "turn/interrupt",
+                           "params": {"threadId": thread_id, "turnId": turn_id}})
+                raise CodexError("PairLatch wake permission was revoked")
+            if self.events:
+                event = self.events.pop(0)
+            else:
+                try:
+                    event = self.receive(min(deadline, time.monotonic() + 1))
+                except CodexError as error:
+                    if isinstance(error.__cause__, queue.Empty):
+                        continue
+                    raise
+            fields = event.get("params", {})
+            if fields.get("threadId") != thread_id:
+                continue
+            if event.get("method") == "item/completed" and fields.get("turnId") == turn_id:
+                item = fields.get("item", {})
+                if item.get("type") == "agentMessage" and item.get("phase") == "final_answer":
+                    final_text = item.get("text")
+            if event.get("method") == "turn/completed" and fields.get("turn", {}).get("id") == turn_id:
+                if fields["turn"].get("status") == "completed" and isinstance(final_text, str) and final_text:
+                    return final_text
+                raise CodexError("Codex did not report a completed turn with a final answer")
+        raise CodexError("Codex turn timed out")

@@ -2,7 +2,7 @@
 
 I wanted to be able to drop a file on my Mac and have it show up on my Windows PC, and do the same thing going the other way. I also wanted to be able to turn it off from either computer. That's where PairLatch came from.
 
-**v0.3.0 is a source preview for one Mac and one Windows PC on a trusted network.** I added guided SFTP pairing and an [optional Codex conversation bridge](AGENTS_SETUP.md).
+**v0.4.0 is a source preview for one Mac and one Windows PC on a trusted network.** I added guided SFTP pairing and an [optional Codex conversation bridge](AGENTS_SETUP.md).
 
 ## How it works
 
@@ -33,9 +33,5 @@ The Mac app lives in the menu bar and the Windows app lives in the system tray. 
 - PairLatch copies individual files and checks SHA-256 before giving each copy its final name. It skips hidden names, links and several temporary or system file types. It doesn't mirror edits or deletions. Removing a received copy while the sender still has it can cause it to arrive again.
 - For large files, use a `.part` extension until the file is finished. Two checks of size and modification time can't tell if another program paused halfway through writing.
 - PairLatch’s file transfer works without Codex. The optional mailbox can append a reviewed note to a linked conversation.
-
-## What's next
-
-I'd like to make setup easier first. After that, I want to look at pairing specific conversations across computers and letting you choose which ones can respond automatically. Those would be separate, optional updates.
 
 [MIT license](LICENSE) · [Release notes](CHANGELOG.md)

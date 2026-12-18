@@ -15,6 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import client
 import pair_mailbox
+from automation import stamp
+from agent import Bridge
 import paramiko
 from consent import prepare, read, valid, view, write
 from pairing import diagnostic
@@ -289,6 +291,7 @@ def worker():
     except OSError:
         return
     delay = 2
+    bridge = Bridge(BASE.parent, "windows")
     totals = {"To-Mac": 0, "To-Windows": 0}
     while True:
         if expired_panel():
@@ -308,7 +311,8 @@ def worker():
                     if state == "on":
                         if gate.session != ids:
                             previous, next_scan, gate.session = {}, 0, ids
-                        pair_mailbox.relay(sftp, CONTROL, gate.remote, gate.check)
+                        pair_mailbox.relay(sftp, CONTROL, gate.remote, gate.check,
+                                           lambda data, inbound: stamp(bridge, data, gate.session, inbound))
                         if time.monotonic() >= next_scan:
                             gate.check(True)
                             previous = scan(sftp, previous, totals, gate.check)
