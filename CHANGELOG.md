@@ -1,0 +1,10 @@
+# PairLatch releases
+
+## v0.1.0 · Source preview
+
+- Request transfers from either computer, accept or decline on the other, and stop from either side.
+- Send files and text notes through two directional folders on a Mac and a Windows PC.
+- Check file stability and verify SHA-256 before publishing a received copy.
+- Build the Mac menu bar app and Windows tray app from source.
+
+Setup is manual. This release includes no installers, account credentials, chat integration or automatic replies. The test suite covers local transfers and consent logic. A fresh two-computer installation still needs a full sign-in and transfer check.

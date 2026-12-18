@@ -1,0 +1,18 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+build/
+*.exe
+*.pdb
+.pairlatch/
+PairLatch Exchange/
+*.json
+*.pem
+*.key
+*.pub
+*ed25519*
+known_hosts*
+*.log
+*.zip
+.env*
