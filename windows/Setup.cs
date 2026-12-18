@@ -41,7 +41,16 @@ sealed class Setup : Form
         fingerprint.MaxLength = 64;
         layout.Controls.Add(fingerprint);
         AddButton("Verify and create transfer key", "pair");
-        AddLabel("3. Add the returned public key line on the Mac, then check the connection.");
+        AddLabel("3. Install this public key with the Mac exchange-only setup.");
+        var instructions = new LinkLabel() { Text = "Exchange-only SFTP setup", AutoSize = true };
+        instructions.LinkClicked += delegate
+        {
+            Process.Start(new ProcessStartInfo {
+                FileName = "https://github.com/Jemman123/PairLatch/blob/v1.0.0-rc.2/SETUP.md#exchange-only-sftp-on-macos",
+                UseShellExecute = true
+            });
+        };
+        layout.Controls.Add(instructions);
         result.Multiline = true;
         result.ReadOnly = true;
         result.ScrollBars = ScrollBars.Vertical;

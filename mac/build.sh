@@ -19,5 +19,7 @@ for file in agent.py automation.py codex_bridge.py consent.py pair_mailbox.py re
   cp "../windows/$file" "$app/Contents/Resources/Agent/"
 done
 cp ../LICENSE "$app/Contents/Resources/"
+cp restricted_sftp.py "$app/Contents/Resources/"
+cp ../windows/requirements.txt "$app/Contents/Resources/restricted-sftp-requirements.txt"
 codesign --force -s "${PAIRLATCH_SIGN_IDENTITY:--}" "$app"
 "$app/Contents/MacOS/PairLatch" --self-test

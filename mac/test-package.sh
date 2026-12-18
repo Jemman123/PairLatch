@@ -9,6 +9,8 @@ trap 'hdiutil detach "$tmp/volume"' EXIT
 app="$tmp/Applications/PairLatch.app"
 ditto "$tmp/volume/PairLatch.app" "$app"
 codesign --verify --strict "$app"
+cmp restricted_sftp.py "$app/Contents/Resources/restricted_sftp.py"
+cmp ../windows/requirements.txt "$app/Contents/Resources/restricted-sftp-requirements.txt"
 "$app/Contents/MacOS/PairLatch" --self-test
 # Simulate replacing an older bundle while the exchange is outside Applications.
 mv "$app" "$tmp/previous.app"

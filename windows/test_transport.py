@@ -43,10 +43,12 @@ class Local:
 
 
 class Integration(unittest.TestCase):
+    mac_folder = "mac"
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.mac = Path(tmp.name).resolve() / "mac"
+        self.mac = Path(tmp.name).resolve() / self.mac_folder
         self.win = self.mac.parent / "pc"
         for base in (self.mac, self.win):
             for n in (".pairlatch", "To-Mac", "To-Windows"):
@@ -233,4 +235,74 @@ class OpenSSH(Integration):
         self.addCleanup(self.s.close)
         self.t.client.REMOTE = self.s.normalize(".")
         self.g = self.t.Gate(self.s)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS restricted SFTP command")
+class RestrictedSFTP(Integration):
+    mac_folder = "PairLatch Exchange"
+
+    def setUp(self):
+        super().setUp()
+        server = Path(__file__).resolve().parents[1] / "mac" / "restricted_sftp.py"
+        proc = subprocess.Popen(
+            [sys.executable, "-I", str(server), str(self.mac)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+        )
+
+        def stop():
+            try:
+                self.assertEqual(proc.wait(timeout=3), 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
+        pipe = SubsystemPipe(proc)
+        self.addCleanup(stop)
+        self.addCleanup(pipe.close)
+        self.s = paramiko.SFTPClient(pipe)
+        self.assertEqual(self.s.listdir("/"), [self.mac_folder])
+        self.t.client.REMOTE = self.s.normalize(".").rstrip("/") + "/" + self.mac_folder
+        self.g = self.t.Gate(self.s)
+
+    def test_direct_client_respects_file_boundary(self):
+        outside = self.mac.parent / "private.txt"
+        outside.write_text("private fixture")
+        (self.mac / "private.txt").write_text("unrelated file in exchange root")
+        (self.mac / "To-Windows/link.txt").symlink_to(outside)
+        os.link(outside, self.mac / "To-Windows/hardlink.txt")
+        root = self.t.client.REMOTE
+        for path in ("/private.txt", str(outside), f"{root}/../private.txt",
+                     f"{root}/To-Windows/../../private.txt", f"{root}/private.txt",
+                     f"{root}/To-Windows/link.txt", f"{root}/To-Windows/hardlink.txt"):
+            with self.subTest(path=path), self.assertRaises(OSError):
+                self.s.open(path, "rb")
+        self.assertEqual(self.s.listdir(f"{root}/To-Windows"), [])
+        self.assertEqual(outside.read_text(), "private fixture")
+        (self.mac / "To-Windows").rename(self.mac / "old-outbox")
+        (self.mac / "To-Windows").symlink_to(self.mac.parent, target_is_directory=True)
+        with self.assertRaises(OSError):
+            self.s.open(f"{root}/To-Windows/private.txt", "rb")
+
+    def test_direct_client_cannot_change_mac_control_or_bypass_staging(self):
+        root = self.t.client.REMOTE
+        control = root + "/.pairlatch"
+        temp = control + "/.put-" + "a" * 24
+        file = root + "/To-Mac/synthetic.txt"
+        with self.s.open(temp, "wx") as stream:
+            stream.write(b"synthetic PC record")
+        for request in (
+            lambda: self.s.open(file, "wx"),
+            lambda: self.s.open(control + "/mac.json", "wb"),
+            lambda: self.s.posix_rename(temp, control + "/mac.json"),
+            lambda: self.s.remove(control + "/mac.json"),
+            lambda: self.s.remove(control + "/messages/disabled"),
+            lambda: self.s.chmod(temp, 0o777),
+            lambda: self.s.mkdir(root + "/To-Mac/folder"),
+            lambda: self.s.symlink(control + "/mac.json", file),
+        ):
+            with self.assertRaises(OSError):
+                request()
+        self.s.posix_rename(temp, control + "/windows.json")
+        self.assertEqual((self.mac / ".pairlatch/windows.json").read_bytes(), b"synthetic PC record")
         self.g = self.t.Gate(self.s)

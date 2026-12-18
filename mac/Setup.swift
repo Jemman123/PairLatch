@@ -50,7 +50,8 @@ struct SetupPanel: View {
       } else {
         Text("Enter the address shown under Remote Login. PairLatch also needs the Mac’s public SSH host key.")
       }
-      Text("3. Append only the restricted public key line shown on the PC to this account’s authorized_keys. Then check the connection on the PC.")
+      Text("3. Install the PC’s public key using the exchange-only SFTP setup. Then check the connection on the PC.")
+      Link("Exchange-only SFTP setup", destination: URL(string: "https://github.com/Jemman123/PairLatch/blob/v1.0.0-rc.2/SETUP.md#exchange-only-sftp-on-macos")!)
       Link("Setup instructions", destination: URL(string: "https://github.com/Jemman123/PairLatch/blob/main/SETUP.md")!)
       Divider()
       Text(model.current == .offline ? "No current PC heartbeat." : "The PC and Mac are exchanging consent records.")

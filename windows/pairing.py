@@ -72,7 +72,7 @@ def pair(record, verified):
             json.dump(record, stream, ensure_ascii=True)
     key = create_key(root)
     (root / "unpaired").unlink(missing_ok=True)
-    return 'restrict,command="internal-sftp" ssh-ed25519 ' + key.get_base64() + " pairlatch"
+    return "ssh-ed25519 " + key.get_base64() + " pairlatch"
 
 
 def unpair():

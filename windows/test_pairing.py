@@ -22,7 +22,8 @@ class PairingTests(unittest.TestCase):
             self.assertFalse((root / "connection.json").exists())
             pin = pairing.fingerprint(synthetic_mac)
             line = pairing.pair(record, pin)
-            self.assertTrue(line.startswith('restrict,command="internal-sftp" ssh-ed25519 '))
+            self.assertEqual(line.split()[0], "ssh-ed25519")
+            self.assertEqual(line.split()[2:], ["pairlatch"])
             self.assertEqual(line, pairing.pair(record, pin))
             self.assertEqual(record, json.loads((root / "connection.json").read_text()))
             with self.assertRaisesRegex(ValueError, "Unpair"):

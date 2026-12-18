@@ -10,6 +10,7 @@ import re
 import secrets
 import sqlite3
 import stat
+import sys
 import time
 from contextlib import closing
 from pathlib import Path
@@ -244,6 +245,7 @@ def process(bridge, codex=Codex, now=time.time, session_check=active_session):
 def watch(bridge):
     from watchdog.events import FileSystemEventHandler
     from watchdog.observers import Observer
+    from watchdog.observers.polling import PollingObserver
 
     bridge.ready()
     events = queue.Queue(maxsize=1)
@@ -259,7 +261,9 @@ def watch(bridge):
                 except queue.Full:
                     pass
 
-    observer = Observer()
+    # macOS FSEvents can miss short-lived staging files renamed into the inbox
+    # by the SFTP process. A directory snapshot detects the published names.
+    observer = PollingObserver(timeout=1) if sys.platform == "darwin" else Observer()
     observer.schedule(Incoming(), str(bridge.spool / "in"), recursive=False)
     observer.start()
     try:

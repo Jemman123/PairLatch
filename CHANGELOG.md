@@ -1,6 +1,12 @@
 # PairLatch releases
 
-## 1.0 release candidate
+## v1.0.0-rc.2
+
+- Added an exchange-only Mac SFTP command. The transfer key can access designated file, heartbeat, and mailbox paths. See [setup and migration](SETUP.md#exchange-only-sftp-on-macos). Existing authorizations require a manual migration.
+- Fixed a missed Mac inbox notification for messages published over SFTP. The watcher checks for new files locally, with zero idle model requests.
+- Verified a live MSI-to-Mac GPT‑6.2 Sol task and the authenticated reply in the original MSI test thread. Verified the exchange-only command separately with an isolated OpenSSH server.
+
+## v1.0.0-rc.1
 
 - I added a per-user Windows installer with an embedded Python runtime and a universal macOS disk image.
 - I added package checks and extended the transfer tests to use the Windows and Mac OpenSSH subsystems when available.
