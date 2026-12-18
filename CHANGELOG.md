@@ -1,5 +1,10 @@
 # PairLatch releases
 
+## v0.3.0 · Optional conversation messaging preview
+
+- I added a separate text mailbox with exact project and conversation addresses.
+- I added local Codex linking, replies addressed to the original sender, and manual delivery to the linked thread.
+
 ## v0.2.0 · Guided pairing preview
 
 - I added setup and diagnostics to both native apps.
