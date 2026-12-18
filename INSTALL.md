@@ -2,6 +2,15 @@
 
 I built PairLatch for one trusted Mac and one Windows PC on a private network. The installer builds and native transfer apps are available separately for each platform. Follow [guided pairing](SETUP.md#guided-setup) after installing both.
 
+## Updates
+
+From RC3 onward, open **Setup and diagnostics** to update. PairLatch verifies the download against both GitHub’s asset digest and the release checksum manifest. Release candidates check for later candidates and stable releases. Stable installs check for stable releases.
+
+- **Windows** — Choose **Check for updates**, then confirm the verified installer. PairLatch pauses transfers and exits before the installer opens. Keep the existing install location when prompted.
+- **macOS** — Choose **Install available update**. The updater uses the restricted SFTP Python environment, or a Homebrew Python installation. It checks the new app, pauses transfers and replaces the app in place, retaining the previous bundle in a hidden `.PairLatch-previous-*` directory beside the installed app. The existing startup path stays valid.
+
+Pairing settings, authorized keys, and exchange files are stored separately and survive updates. An update does not authorize keys, change Remote Login access, or move files from an earlier exchange. For an existing legacy authorization, follow the one-time [SFTP migration](SETUP.md#exchange-only-sftp-on-macos).
+
 ## Windows
 
 Run **PairLatch-Windows-x64-Setup.exe** on supported 64-bit Windows. It installs for your account, provides a Start menu shortcut, and includes the Python transfer runtime. Open PairLatch from Start. Choose **Setup and diagnostics** to pair and optionally start at sign-in.

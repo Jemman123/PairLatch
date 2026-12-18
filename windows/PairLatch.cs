@@ -13,8 +13,8 @@ using System.Text.RegularExpressions;
 [assembly:AssemblyProduct("PairLatch")]
 [assembly:AssemblyDescription("PairLatch")]
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.0.0.6")]
-[assembly:AssemblyInformationalVersion("1.0.0-rc.2")]
+[assembly:AssemblyFileVersion("1.0.0.7")]
+[assembly:AssemblyInformationalVersion("1.0.0-rc.3")]
 
 public class Vote
 {
@@ -266,7 +266,35 @@ class PanelApp : Form
     void ShowSetup()
     {
         using (var setup = new Setup(Dir, TurnOff))
+        {
             setup.ShowDialog(this);
+            if (setup.InstallerPath == null)
+                return;
+            try
+            {
+                var launch = new ProcessStartInfo
+                {
+                    FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                    Arguments = "-NoProfile -NonInteractive -Command \"Wait-Process -Id $env:PAIRLATCH_UPDATER_WAIT_PID "
+                        + "-ErrorAction SilentlyContinue; try { Start-Process -FilePath $env:PAIRLATCH_UPDATER_INSTALLER -Wait } "
+                        + "finally { if (Test-Path -LiteralPath $env:PAIRLATCH_UPDATER_APP) { "
+                        + "Start-Process -FilePath $env:PAIRLATCH_UPDATER_APP } }\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                launch.EnvironmentVariables["PAIRLATCH_UPDATER_WAIT_PID"] = Process.GetCurrentProcess().Id.ToString();
+                launch.EnvironmentVariables["PAIRLATCH_UPDATER_INSTALLER"] = setup.InstallerPath;
+                launch.EnvironmentVariables["PAIRLATCH_UPDATER_APP"] = Application.ExecutablePath;
+                Process.Start(launch).Dispose();
+                TurnOff();
+                ExitPanel();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(this, "Could not open the updater. The verified installer is at " + setup.InstallerPath,
+                    "PairLatch update");
+            }
+        }
     }
     void Reveal()
     {

@@ -28,7 +28,7 @@ try {
     & $Python @pip
     if ($LASTEXITCODE) { throw 'Could not stage Python wheels.' }
     foreach ($file in @('PairLatch.exe', 'agent.py', 'automation.py', 'client.py', 'codex_bridge.py',
-                       'consent.py', 'pair_mailbox.py', 'pairing.py', 'transport.py')) {
+                       'consent.py', 'pair_mailbox.py', 'pairing.py', 'transport.py', 'update.py')) {
         Copy-Item -LiteralPath $file -Destination $stage
     }
     foreach ($file in @('LICENSE', 'SETUP.md', 'AGENTS_SETUP.md', 'INSTALL.md')) {

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -14,6 +15,7 @@ sealed class Setup : Form
     readonly TextBox details = new TextBox(), fingerprint = new TextBox(), result = new TextBox();
     readonly FlowLayoutPanel layout = new FlowLayoutPanel();
     readonly Action turnOff;
+    internal string InstallerPath { get; private set; }
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string StartupName = "PairLatch";
 
@@ -83,6 +85,52 @@ sealed class Setup : Form
             }
         };
         layout.Controls.Add(startup);
+        var update = new Button() { Text = "Check for updates", AutoSize = true };
+        update.Click += async delegate
+        {
+            layout.Enabled = false;
+            result.Text = "Checking for updates…";
+            try
+            {
+                var version = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+                    typeof(Setup).Assembly, typeof(AssemblyInformationalVersionAttribute));
+                using (var helper = Process.Start(new ProcessStartInfo
+                {
+                    FileName = PanelApp.RuntimePython(directory),
+                    Arguments = "-I \"" + Path.Combine(directory, "update.py") + "\" v" + version.InformationalVersion,
+                    WorkingDirectory = directory,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
+                }))
+                {
+                    var output = helper.StandardOutput.ReadToEndAsync();
+                    var errors = helper.StandardError.ReadToEndAsync();
+                    await Task.Run(() => helper.WaitForExit());
+                    string path = (await output).Trim();
+                    if (helper.ExitCode != 0)
+                        result.Text = (await errors).Trim();
+                    else if (File.Exists(path))
+                    {
+                        if (MessageBox.Show(this, "The update is verified. Install it now? PairLatch will pause transfers.",
+                            "PairLatch update", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                            InstallerPath = path;
+                        else
+                            result.Text = "Update verified. Install it later using this file.\r\n" + path;
+                    }
+                    else
+                        result.Text = path;
+                }
+            }
+            catch { result.Text = "The updater could not start."; }
+            finally { layout.Enabled = true; }
+            if (InstallerPath != null)
+                Close();
+        };
+        layout.Controls.Add(update);
         FormClosing += delegate(object sender, FormClosingEventArgs e) { e.Cancel = !layout.Enabled; };
     }
 

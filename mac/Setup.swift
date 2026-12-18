@@ -29,6 +29,7 @@ struct SetupPanel: View {
   @State private var host = ""
   @State private var feedback = ""
   @State private var confirming = false
+  @State private var updating = false
   @State private var login = SMAppService.mainApp.status
   @State private var disabled = FileManager.default.fileExists(atPath: unpaired.path)
 
@@ -51,8 +52,8 @@ struct SetupPanel: View {
         Text("Enter the address shown under Remote Login. PairLatch also needs the Mac’s public SSH host key.")
       }
       Text("3. Install the PC’s public key using the exchange-only SFTP setup. Then check the connection on the PC.")
-      Link("Exchange-only SFTP setup", destination: URL(string: "https://github.com/Jemman123/PairLatch/blob/v1.0.0-rc.2/SETUP.md#exchange-only-sftp-on-macos")!)
-      Link("Setup instructions", destination: URL(string: "https://github.com/Jemman123/PairLatch/blob/main/SETUP.md")!)
+      let release = Bundle.main.object(forInfoDictionaryKey: "PairLatchRelease") as? String ?? "main"
+      Link("Exchange-only SFTP setup", destination: URL(string: "https://github.com/Jemman123/PairLatch/blob/\(release)/SETUP.md#exchange-only-sftp-on-macos")!)
       Divider()
       Text(model.current == .offline ? "No current PC heartbeat." : "The PC and Mac are exchanging consent records.")
       Button(login == .enabled ? "Stop opening at sign-in" : "Open PairLatch at sign-in") {
@@ -85,7 +86,46 @@ struct SetupPanel: View {
           }
       }
       if !feedback.isEmpty { Text(feedback) }
+      Button("Install available update") { checkForUpdate(release) }.disabled(updating)
       Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
     }.padding(24).frame(width: 520)
+  }
+
+  @MainActor
+  func checkForUpdate(_ release: String) {
+    let runtimes = [
+      FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Application Support/PairLatch/ssh-runtime/bin/python").path,
+      "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+    ]
+    guard let python = runtimes.first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
+      let helper = Bundle.main.url(forResource: "update", withExtension: "py")
+    else {
+      feedback = "Install Python 3.13 or later to use automatic updates on this Mac."
+      return
+    }
+    let app = Bundle.main.bundleURL.path
+    let pid = String(ProcessInfo.processInfo.processIdentifier)
+    updating = true
+    feedback = "Checking for updates…"
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = URL(fileURLWithPath: python)
+    process.arguments = ["-I", helper.path, release, "--apply-mac", app, "--pid", pid]
+    process.standardOutput = output
+    process.standardError = output
+    process.terminationHandler = { _ in
+      let result = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      DispatchQueue.main.async {
+        updating = false
+        feedback = result.trimmingCharacters(in: .whitespacesAndNewlines)
+      }
+    }
+    do {
+      try process.run()
+    } catch {
+      updating = false
+      feedback = "The updater could not start."
+    }
   }
 }

@@ -21,5 +21,6 @@ done
 cp ../LICENSE "$app/Contents/Resources/"
 cp restricted_sftp.py "$app/Contents/Resources/"
 cp ../windows/requirements.txt "$app/Contents/Resources/restricted-sftp-requirements.txt"
+cp ../windows/update.py "$app/Contents/Resources/"
 codesign --force -s "${PAIRLATCH_SIGN_IDENTITY:--}" "$app"
 "$app/Contents/MacOS/PairLatch" --self-test

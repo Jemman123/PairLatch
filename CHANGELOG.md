@@ -1,5 +1,9 @@
 # PairLatch releases
 
+## v1.0.0-rc.3
+
+- Added verified update downloads in Setup and diagnostics. Windows opens the installer after PairLatch exits. macOS replaces the app in place and keeps the previous app available for rollback.
+
 ## v1.0.0-rc.2
 
 - Added an exchange-only Mac SFTP command. The transfer key can access designated file, heartbeat, and mailbox paths. See [setup and migration](SETUP.md#exchange-only-sftp-on-macos). Existing authorizations require a manual migration.
