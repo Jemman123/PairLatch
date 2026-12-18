@@ -125,6 +125,10 @@ class TransferProgress:
         self.active = self.row(key, size, "transferring", min(copied, size))
         self.report(force)
 
+    def keepalive(self):
+        if time.monotonic() - self.last_report >= 5:
+            self.report(True)
+
     def finish(self, key, size, arrived):
         self.active = None
         if arrived:
@@ -187,6 +191,11 @@ def transfer(sftp, folder, name, fingerprint, check, progress=None):
         if progress is not None:
             progress.copying((folder, name), fingerprint[0], copied, force=copied >= fingerprint[0])
 
+    def verify_check():
+        check()
+        if progress is not None:
+            progress.keepalive()
+
     if folder == client.INCOMING:
         tmp = local.with_name(transient)
         if remote_file(sftp, remote) != fingerprint:
@@ -241,7 +250,7 @@ def transfer(sftp, folder, name, fingerprint, check, progress=None):
                 or remote_file(sftp, tmp)[0] != fingerprint[0]
             ):
                 return False
-            if remote_hash(sftp, tmp, check) != sha.hexdigest():
+            if remote_hash(sftp, tmp, verify_check) != sha.hexdigest():
                 raise ValueError("Upload verification failed")
             # Standard SFTP rename refuses an existing destination.
             check(True)

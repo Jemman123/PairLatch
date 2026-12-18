@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -137,7 +138,23 @@ class Integration(unittest.TestCase):
                     self.assertIsNotNone(row["arrived"])
             snapshots.append(snapshot)
 
-        with patch.object(progress, "report", record):
+        remote_hash = self.t.remote_hash
+        refreshed_during_verification = []
+
+        def slow_hash(sftp, file, check):
+            # Simulate a verification that outlasts the native UI's freshness window.
+            progress.last_report = time.monotonic() - 36
+            before = len(snapshots)
+            check()
+            self.assertGreater(len(snapshots), before)
+            active = snapshots[-1]["rows"][0]
+            self.assertEqual(active["state"], "transferring")
+            self.assertEqual(active["copied"], active["size"])
+            refreshed_during_verification.append(active["direction"])
+            return remote_hash(sftp, file, check)
+
+        with (patch.object(progress, "report", record),
+              patch.object(self.t, "remote_hash", slow_hash)):
             waiting = self.t.scan(self.s, {}, self.totals, self.g.check, progress)
             self.assertEqual(len(waiting), 2)
             self.assertEqual(snapshots[0]["queued"], 2)
@@ -146,6 +163,7 @@ class Integration(unittest.TestCase):
         self.assertTrue(any(0 < row["copied"] < row["size"]
                             for snap in snapshots for row in snap["rows"]
                             if row["state"] == "transferring"))
+        self.assertEqual(refreshed_during_verification, ["To-Mac"])
         final = snapshots[-1]
         self.assertEqual(final["queued"], 0)
         self.assertEqual({row["direction"] for row in final["rows"]}, set(paths))
