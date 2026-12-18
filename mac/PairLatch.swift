@@ -63,11 +63,61 @@ func mode(_ a: Record, _ b: Record?, _ t: Int) -> Mode {
   if b.asks(a, t) { return .incoming }
   return .off
 }
+struct TransferRow: Decodable, Equatable, Identifiable {
+  let direction: String
+  let name: String
+  let state: String
+  let size: Int64
+  let copied: Int64
+  let arrived: String?
+
+  var id: String { direction + "/" + name + "/" + state }
+  var valid: Bool {
+    ["To-Mac", "To-Windows"].contains(direction) && !name.isEmpty && name.utf8.count <= 255
+      && ["queued", "transferring", "arrived"].contains(state) && copied >= 0 && copied <= size
+  }
+  var fraction: Double { size == 0 ? 0 : Double(copied) / Double(size) }
+  var activity: String {
+    switch state {
+    case "transferring":
+      return copied == size ? "Verifying…" : "Transferring · \(Int(min(99, fraction * 100)))%"
+    case "arrived":
+      guard let arrived, let date = ISO8601DateFormatter().date(from: arrived) else {
+        return "Arrived"
+      }
+      return "Arrived · " + date.formatted(date: .abbreviated, time: .shortened)
+    default: return "Queued"
+    }
+  }
+}
+
+struct TransferSnapshot: Decodable {
+  let version: Int
+  let updated: Int
+  let queued: Int
+  let session: [String]?
+  let rows: [TransferRow]
+
+  static func load() -> TransferSnapshot? {
+    let url = controls.appendingPathComponent("transfer-progress.json")
+    guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+      info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 65_536,
+      let data = try? Data(contentsOf: url), data.count <= 65_536,
+      let snapshot = try? JSONDecoder().decode(Self.self, from: data),
+      snapshot.version == 1, snapshot.queued >= 0, snapshot.rows.count <= 71
+    else { return nil }
+    return snapshot
+  }
+}
+
 class Exchange: ObservableObject {
   @Published var current = Mode.offline
   @Published var remaining = 0
   @Published var hasIntent = false
   @Published var error = false
+  @Published var transfers: [TransferRow] = []
+  @Published var queued = 0
+  @Published var hasTransferFeed = false
   var pair = ""
   var shown = ""
   var popup: (() -> Void)?
@@ -75,6 +125,7 @@ class Exchange: ObservableObject {
     if FileManager.default.fileExists(atPath: unpaired.path) {
       current = .offline
       hasIntent = false
+      refreshTransfers(nil)
       return
     }
     var a = Record.load(mine) ?? Record()
@@ -94,6 +145,7 @@ class Exchange: ObservableObject {
     pair = a.id + (b?.id ?? "")
     hasIntent = a.action != "off"
     current = mode(a, b, t)
+    refreshTransfers(b.map { [$0.id, a.id] })
     if current == .waiting || current == .incoming {
       remaining = max(0, 300 - t + (current == .waiting ? a.at : (b?.at ?? 0)))
     }
@@ -102,6 +154,20 @@ class Exchange: ObservableObject {
       popup?()
     }
   }
+  func refreshTransfers(_ session: [String]?) {
+    let snapshot = session == nil ? nil : TransferSnapshot.load()
+    let live = current == .on && snapshot?.session == session
+      && snapshot.map { $0.updated >= clockNow - 35 && $0.updated <= clockNow + 15 } == true
+    var seen = Set<String>()
+    let rows = (snapshot?.rows ?? []).filter {
+      $0.valid && ($0.state == "arrived" || live) && seen.insert($0.id).inserted
+    }
+    if transfers != rows { transfers = rows }
+    let count = live ? snapshot?.queued ?? 0 : 0
+    if queued != count { queued = count }
+    if hasTransferFeed != live { hasTransferFeed = live }
+  }
+
   func stop() {
     do {
       try Record().store()
@@ -180,6 +246,42 @@ struct Panel: View {
         .background(card).cornerRadius(10)
     }.buttonStyle(.plain)
   }
+  var transferList: some View {
+    VStack(alignment: .leading, spacing: 7) {
+      HStack {
+        Text("File transfers").font(.headline)
+        Spacer()
+        if model.hasTransferFeed {
+          Text("\(model.queued) queued").font(.caption).foregroundStyle(muted)
+        }
+      }
+      if model.transfers.isEmpty {
+        Text(model.current != .on
+          ? "Turn on sync to check the queue."
+          : model.hasTransferFeed ? "No files waiting to transfer." : "Waiting for transfer status from the PC.")
+          .font(.caption).foregroundStyle(muted)
+          .frame(maxHeight: .infinity, alignment: .topLeading)
+      } else {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 9) {
+            ForEach(model.transfers) { row in
+              VStack(alignment: .leading, spacing: 3) {
+                Text(row.name).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                  .help(row.name)
+                Text((row.direction == "To-Mac" ? "From PC" : "To PC") + " · " + row.activity)
+                  .font(.caption).foregroundStyle(muted)
+                if row.state == "transferring" {
+                  ProgressView(value: row.copied == row.size ? 1 : row.fraction)
+                    .tint(mint).accessibilityLabel("Transfer progress for " + row.name)
+                }
+              }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+        }
+      }
+    }.padding(12).frame(height: 157, alignment: .topLeading).background(card).cornerRadius(10)
+  }
+
   var body: some View {
     let m = model.current
     VStack(alignment: .leading, spacing: 17) {
@@ -265,6 +367,7 @@ struct Panel: View {
         folder("Open outbox", "To-Windows")
         folder("Open inbox", "To-Mac")
       }
+      transferList
       Button("Setup and diagnostics") { setup = true }
     }.padding(25).frame(width: 484).background(base).foregroundStyle(.white).preferredColorScheme(
       .dark).sheet(isPresented: $setup) { SetupPanel(model: model) }
@@ -358,7 +461,10 @@ if CommandLine.arguments.contains("--self-test") {
   precondition(mode(req, ack, t) == .on && mode(ack, req, t) == .on)
   precondition(mode(req, Record(), t) == .off && mode(Record(), ack, t) == .off)
   precondition(mode(req, ack, t + 60) == .offline)
-  print("PairLatch native consent checks passed")
+  let sample = TransferRow(direction: "To-Windows", name: "fixture.txt", state: "transferring",
+                           size: 200, copied: 100, arrived: nil)
+  precondition(sample.valid && sample.fraction == 0.5 && sample.activity.hasSuffix("50%"))
+  print("PairLatch native consent and progress checks passed")
 } else {
   let app = NSApplication.shared
   let delegate = Delegate()

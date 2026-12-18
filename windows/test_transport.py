@@ -1,6 +1,7 @@
 """Test both sides using temporary directories and a small SFTP stand-in."""
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -112,6 +113,69 @@ class Integration(unittest.TestCase):
             write(second, transition())
             with self.assertRaises(self.t.Halt):
                 self.g.check(True)
+
+    def test_progress_reports_queue_bytes_and_published_arrivals(self):
+        self.start(self.local, self.remote)
+        paths = {
+            "To-Mac": (self.win / "To-Mac/large.txt", self.mac / "To-Mac/large.txt"),
+            "To-Windows": (self.mac / "To-Windows/empty.txt", self.win / "To-Windows/empty.txt"),
+        }
+        paths["To-Mac"][0].write_bytes(b"x" * 700000)
+        paths["To-Windows"][0].touch()
+        progress = self.t.TransferProgress()
+        progress.attach(self.s, self.g.session)
+        snapshots = []
+        feed = self.t.CONTROL / self.t.PROGRESS_NAME
+        original = progress.report
+
+        def record(force=False):
+            original(True)
+            snapshot = json.loads(feed.read_bytes())
+            for row in snapshot["rows"]:
+                if row["state"] == "arrived":
+                    self.assertTrue(paths[row["direction"]][1].is_file())
+                    self.assertIsNotNone(row["arrived"])
+            snapshots.append(snapshot)
+
+        with patch.object(progress, "report", record):
+            waiting = self.t.scan(self.s, {}, self.totals, self.g.check, progress)
+            self.assertEqual(len(waiting), 2)
+            self.assertEqual(snapshots[0]["queued"], 2)
+            self.assertFalse(self.t.scan(self.s, waiting, self.totals, self.g.check, progress))
+
+        self.assertTrue(any(0 < row["copied"] < row["size"]
+                            for snap in snapshots for row in snap["rows"]
+                            if row["state"] == "transferring"))
+        final = snapshots[-1]
+        self.assertEqual(final["queued"], 0)
+        self.assertEqual({row["direction"] for row in final["rows"]}, set(paths))
+        self.assertTrue(all(row["state"] == "arrived" for row in final["rows"]))
+        self.assertEqual((self.mac / ".pairlatch" / self.t.PROGRESS_NAME).read_bytes(), feed.read_bytes())
+        progress.pause()
+        after_pause = json.loads(feed.read_bytes())
+        self.assertIsNone(after_pause["session"])
+        self.assertEqual(after_pause["rows"], final["rows"])
+
+    def test_files_transfer_with_older_progress_endpoint(self):
+        self.start(self.local, self.remote)
+        path = self.win / "To-Mac/note.txt"
+        path.write_text("synthetic fixture")
+        progress = self.t.TransferProgress()
+        progress.attach(self.s, self.g.session)
+        original = self.s.posix_rename
+
+        def no_progress(source, target):
+            if target.endswith(self.t.PROGRESS_NAME):
+                raise PermissionError
+            return original(source, target)
+
+        with patch.object(self.s, "posix_rename", side_effect=no_progress):
+            waiting = self.t.scan(self.s, {}, self.totals, self.g.check, progress)
+            self.assertFalse(self.t.scan(self.s, waiting, self.totals, self.g.check, progress))
+        self.assertEqual((self.mac / "To-Mac/note.txt").read_bytes(), path.read_bytes())
+        self.assertTrue(progress.arrivals)
+        self.assertIsNone(progress.remote)
+        self.assertFalse(list((self.mac / ".pairlatch").glob(".progress-*")))
 
     def test_abort_during_transfer(self):
         for stopper in (self.remote, self.local):
@@ -283,6 +347,29 @@ class RestrictedSFTP(Integration):
         (self.mac / "To-Windows").symlink_to(self.mac.parent, target_is_directory=True)
         with self.assertRaises(OSError):
             self.s.open(f"{root}/To-Windows/private.txt", "rb")
+
+    def test_progress_endpoint_is_separate_and_size_limited(self):
+        control = self.t.client.REMOTE + "/.pairlatch"
+        temp = control + "/.progress-" + "a" * 24
+        target = control + "/transfer-progress.json"
+        with self.s.open(temp, "wx") as stream:
+            with self.assertRaises(OSError):
+                stream.write(b"x" * 65537)
+        for other in ("mac.json", "windows.json", "transport.lock"):
+            with self.assertRaises(OSError):
+                self.s.posix_rename(temp, control + "/" + other)
+        with self.assertRaises(OSError):
+            self.s.open(target, "wx")
+        heartbeat = control + "/.put-" + "b" * 24
+        with self.s.open(heartbeat, "wx") as stream:
+            stream.write(b"fixture")
+        with self.assertRaises(OSError):
+            self.s.posix_rename(heartbeat, target)
+        self.s.remove(temp)
+        with self.s.open(temp, "wx") as stream:
+            stream.write(b'{"version":1}')
+        self.s.posix_rename(temp, target)
+        self.assertEqual((self.mac / ".pairlatch/transfer-progress.json").read_bytes(), b'{"version":1}')
 
     def test_direct_client_cannot_change_mac_control_or_bypass_staging(self):
         root = self.t.client.REMOTE

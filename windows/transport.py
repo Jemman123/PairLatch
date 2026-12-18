@@ -10,6 +10,7 @@ import stat
 import sys
 import time
 import unicodedata
+from itertools import islice
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,6 +27,9 @@ CONTROL = BASE / ".pairlatch"
 
 STATE = BASE / "Exchange status.json"
 INTERVAL = 20
+PROGRESS_NAME = "transfer-progress.json"
+MAX_QUEUE_ROWS = 40
+MAX_ARRIVAL_ROWS = 30
 SKIP = (
     ".part",
     ".tmp",
@@ -52,6 +56,89 @@ def status(message, **details):
         os.replace(tmp, STATE)
     except OSError:
         tmp.unlink(missing_ok=True)
+
+
+class TransferProgress:
+    """Publish display-only snapshots locally and to the paired Mac during sync."""
+
+    def __init__(self):
+        self.queue = {}
+        self.active = None
+        self.arrivals = []
+        self.last_report = 0
+        self.remote = None
+        self.session = None
+
+    def attach(self, sftp, session):
+        self.remote = sftp
+        self.session = session
+
+    @staticmethod
+    def row(key, size, state, copied=0, arrived=None):
+        folder, name = key
+        return dict(direction=folder, name=name, size=size, state=state,
+                    copied=copied, arrived=arrived)
+
+    def report(self, force=False):
+        timestamp = time.monotonic()
+        if not force and timestamp - self.last_report < 0.4:
+            return
+        self.last_report = timestamp
+        active_key = (self.active["direction"], self.active["name"]) if self.active else None
+        queued = ((key, signature) for key, signature in self.queue.items() if key != active_key)
+        rows = [self.active] if self.active is not None else []
+        rows.extend(self.row(key, signature[0], "queued")
+                    for key, signature in islice(queued, MAX_QUEUE_ROWS))
+        rows.extend(self.arrivals)
+        queued_count = len(self.queue) - (active_key in self.queue)
+        payload = json.dumps(dict(version=1, updated=int(time.time()), queued=queued_count,
+                                  rows=rows, session=self.session), ensure_ascii=False).encode("utf-8")
+        target = CONTROL / PROGRESS_NAME
+        temp = CONTROL / (".progress-" + secrets.token_hex(12))
+        try:
+            with temp.open("xb") as stream:
+                stream.write(payload)
+            os.replace(temp, target)
+        except OSError:
+            with contextlib.suppress(OSError):
+                temp.unlink(missing_ok=True)
+        if self.remote is not None:
+            self.publish_remote(payload)
+
+    def publish_remote(self, payload):
+        root = client.REMOTE + "/.pairlatch/"
+        temp = root + ".progress-" + secrets.token_hex(12)
+        created = False
+        try:
+            with self.remote.open(temp, "wx") as stream:
+                created = True
+                stream.write(payload)
+            self.remote.posix_rename(temp, root + PROGRESS_NAME)
+        except (OSError, EOFError, paramiko.SSHException):
+            if created:
+                with contextlib.suppress(OSError, EOFError, paramiko.SSHException):
+                    self.remote.remove(temp)
+            # Older restricted helpers can still transfer files. Retry at the next connection.
+            self.remote = None
+
+    def copying(self, key, size, copied, *, force=False):
+        self.active = self.row(key, size, "transferring", min(copied, size))
+        self.report(force)
+
+    def finish(self, key, size, arrived):
+        self.active = None
+        if arrived:
+            self.arrivals = [self.row(key, size, "arrived", size, now())] + [
+                row for row in self.arrivals if (row["direction"], row["name"]) != key
+            ][:MAX_ARRIVAL_ROWS - 1]
+        self.report(True)
+
+    def pause(self):
+        self.remote = None
+        self.session = None
+        self.queue = {}
+        self.active = None
+        self.report(True)
 
 
 def eligible(name):
@@ -86,12 +173,20 @@ def local_file(path):
     return info.st_size, info.st_mtime_ns
 
 
-def transfer(sftp, folder, name, fingerprint, check):
+def transfer(sftp, folder, name, fingerprint, check, progress=None):
     check(True)
     local = BASE / folder / name
     remote = f"{client.REMOTE}/{folder}/{name}"
     transient = ".exchange-" + secrets.token_hex(16) + ".part"
     sha = hashlib.sha256()
+    copied = 0
+
+    def advance(count):
+        nonlocal copied
+        copied += count
+        if progress is not None:
+            progress.copying((folder, name), fingerprint[0], copied, force=copied >= fingerprint[0])
+
     if folder == client.INCOMING:
         tmp = local.with_name(transient)
         if remote_file(sftp, remote) != fingerprint:
@@ -104,6 +199,7 @@ def transfer(sftp, folder, name, fingerprint, check):
                         check()
                         sha.update(chunk)
                         output.write(chunk)
+                        advance(len(chunk))
                 output.flush()
                 os.fsync(output.fileno())
                 output.close()
@@ -138,6 +234,7 @@ def transfer(sftp, folder, name, fingerprint, check):
                     check()
                     sha.update(chunk)
                     output.write(chunk)
+                    advance(len(chunk))
             sftp.chmod(tmp, 0o600)
             if (
                 local_file(local) != fingerprint
@@ -157,7 +254,7 @@ def transfer(sftp, folder, name, fingerprint, check):
     return True
 
 
-def scan(sftp, previous, totals, check):
+def scan(sftp, previous, totals, check, progress=None):
     current, issues = {}, []
     if BASE != client.LOCAL.resolve() or not client.direct_local(BASE, stat.S_ISDIR):
         raise ValueError("Local folder changed")
@@ -192,20 +289,37 @@ def scan(sftp, previous, totals, check):
                 if signature is None:
                     signature = local_file(local / name)
                 current[key] = signature
-                if previous.get(key) != signature:
-                    continue
-                if transfer(sftp, folder, name, signature, check):
-                    existing.add(canonical(name))
-                    del current[key]
-                    totals[folder] += 1
-                    totals["last_transfer"] = now()
-            except (
-                PermissionError,
-                FileExistsError,
-                FileNotFoundError,
-                ValueError,
-            ) as exc:
+            except (PermissionError, FileNotFoundError, ValueError) as exc:
                 issues.append(type(exc).__name__)
+    if progress is not None:
+        progress.queue = current
+        progress.report(True)
+    published = set()
+    for key, signature in list(current.items()):
+        folder, name = key
+        normalized = (folder, canonical(name))
+        if normalized in published:
+            del current[key]
+            continue
+        if previous.get(key) != signature:
+            continue
+        try:
+            if progress is not None:
+                progress.copying(key, signature[0], 0, force=True)
+            arrived = transfer(sftp, folder, name, signature, check, progress)
+            if arrived:
+                published.add(normalized)
+                del current[key]
+                totals[folder] += 1
+                totals["last_transfer"] = now()
+            if progress is not None:
+                progress.finish(key, signature[0], arrived)
+        except (PermissionError, FileExistsError, FileNotFoundError, ValueError) as exc:
+            issues.append(type(exc).__name__)
+            if progress is not None:
+                progress.finish(key, signature[0], False)
+    if progress is not None:
+        progress.report(True)
     status(
         "Waiting for stable files" if current else "Connected",
         pending=len(current),
@@ -296,6 +410,8 @@ def worker():
     delay = 2
     bridge = Bridge(BASE.parent, "windows")
     totals = {"To-Mac": 0, "To-Windows": 0}
+    progress = TransferProgress()
+    progress.pause()
     while True:
         if expired_panel():
             return
@@ -314,16 +430,19 @@ def worker():
                     if state == "on":
                         if gate.session != ids:
                             previous, next_scan, gate.session = {}, 0, ids
+                            progress.attach(sftp, ids)
                         pair_mailbox.relay(sftp, CONTROL, gate.remote, gate.check,
                                            lambda data, inbound: stamp(bridge, data, gate.session, inbound))
                         if time.monotonic() >= next_scan:
                             gate.check(True)
-                            previous = scan(sftp, previous, totals, gate.check)
+                            previous = scan(sftp, previous, totals, gate.check, progress)
                             next_scan = time.monotonic() + (3 if previous else INTERVAL)
-                    else:
+                    elif gate.session is not None:
                         gate.session = None
+                        progress.pause()
                     time.sleep(2)
         except Halt:
+            progress.pause()
             status("Paused", **totals)
             time.sleep(1)
         except (
@@ -333,6 +452,7 @@ def worker():
             RecursionError,
             paramiko.SSHException,
         ) as error:
+            progress.pause()
             status(
                 "Reconnecting",
                 error=diagnostic(error),

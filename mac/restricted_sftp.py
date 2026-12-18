@@ -22,6 +22,9 @@ TO_WINDOWS = ('To-Windows',)
 DIRECTORIES = {(), TO_MAC, TO_WINDOWS, CONTROL, MESSAGES, INBOX, OUTBOX}
 FILE_TEMP = re.compile(r'\.exchange-[a-f0-9]{32}\.part')
 HEARTBEAT_TEMP = re.compile(r'\.put-[a-f0-9]{24}')
+PROGRESS_TEMP = re.compile(r'\.progress-[a-f0-9]{24}')
+PROGRESS_FILE = 'transfer-progress.json'
+MAX_PROGRESS_BYTES = 64 * 1024
 MESSAGE_TEMP = re.compile(r'[a-f0-9]{32}\.msg\.[a-f0-9]{32}')
 MESSAGE = re.compile(r'[a-f0-9]{32}\.msg')
 DIRECT = os.O_DIRECTORY | os.O_NOFOLLOW
@@ -51,7 +54,9 @@ def file_policy(parent, name):
     if parent == CONTROL:
         if HEARTBEAT_TEMP.fullmatch(name):
             return 'stage'
-        if name in {'windows.json', 'mac.json'}:
+        if PROGRESS_TEMP.fullmatch(name):
+            return 'progress-stage'
+        if name in {'windows.json', 'mac.json', PROGRESS_FILE}:
             return 'record'
     elif parent == MESSAGES and name == 'disabled':
         return 'marker'
@@ -93,13 +98,19 @@ def directory(root, parts):
 
 
 class ExchangeHandle(paramiko.SFTPHandle):
-    def __init__(self, flags, fd, writing):
+    def __init__(self, flags, fd, writing, limit=None):
         super().__init__(flags)
         self.stream = os.fdopen(fd, 'wb' if writing else 'rb')
+        self.limit = limit
         if writing:
             self.writefile = self.stream
         else:
             self.readfile = self.stream
+
+    def write(self, offset, data):
+        if self.limit is not None and offset + len(data) > self.limit:
+            return paramiko.SFTP_PERMISSION_DENIED
+        return super().write(offset, data)
 
     def stat(self):
         info = os.fstat(self.stream.fileno())
@@ -164,7 +175,7 @@ class Exchange(paramiko.SFTPServerInterface):
                 raise denied()
             kind = file_policy(parts[:-1], parts[-1])
             create = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-            writing = flags in {create, create | os.O_TRUNC} and kind == 'stage'
+            writing = flags in {create, create | os.O_TRUNC} and kind in {'stage', 'progress-stage'}
             if (not writing and flags != os.O_RDONLY) or kind == 'marker':
                 raise denied()
             with directory(self.root, parts[:-1]) as parent:
@@ -172,7 +183,7 @@ class Exchange(paramiko.SFTPServerInterface):
                              os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
             if not regular(os.fstat(fd)):
                 raise denied()
-            handle = ExchangeHandle(flags, fd, writing)
+            handle = ExchangeHandle(flags, fd, writing, MAX_PROGRESS_BYTES if kind == 'progress-stage' else None)
             fd = None
             return handle
         except OSError as error:
@@ -201,7 +212,7 @@ class Exchange(paramiko.SFTPServerInterface):
                 raise denied()
             parent, name = parts[:-1], parts[-1]
             kind = file_policy(parent, name)
-            if kind != 'stage' and not (parent == OUTBOX and kind == 'message'):
+            if kind not in {'stage', 'progress-stage'} and not (parent == OUTBOX and kind == 'message'):
                 raise denied()
             self.info(parts)
             with directory(self.root, parent) as fd:
@@ -217,10 +228,14 @@ class Exchange(paramiko.SFTPServerInterface):
                 raise denied()
             parent, old, new = source[:-1], source[-1], target[-1]
             kind = file_policy(parent, new)
-            if file_policy(parent, old) != 'stage' or not (
-                replace and parent == CONTROL and new == 'windows.json'
-                or not replace and parent == TO_MAC and kind == 'file'
-                or not replace and parent == INBOX and kind == 'message' and old.rsplit('.', 1)[0] == new
+            source_kind = file_policy(parent, old)
+            if not (
+                source_kind == 'progress-stage' and replace and parent == CONTROL and new == PROGRESS_FILE
+                or source_kind == 'stage' and (
+                    replace and parent == CONTROL and new == 'windows.json'
+                    or not replace and parent == TO_MAC and kind == 'file'
+                    or not replace and parent == INBOX and kind == 'message' and old.rsplit('.', 1)[0] == new
+                )
             ):
                 raise denied()
             self.info(source)

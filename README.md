@@ -8,7 +8,7 @@ I built PairLatch for one Mac and one Windows PC on a trusted network. See [inst
 
 1. Open PairLatch on both computers and switch it on from either one.
 2. The other computer has five minutes to accept or decline. Check both outboxes first. Accepting shares what's already there and anything you add later.
-3. Click **Open outbox** and drop in a finished file. Click **Open inbox** on the other computer to see what arrived.
+3. Click **Open outbox** and drop in a finished file. **File transfers** shows the queue, an active progress bar, and recent arrivals. Click **Open inbox** on the receiving computer to find the finished copy.
 4. Switch it off on either computer. To start again, send a new request.
 
 Both computers use a folder called `PairLatch Exchange` in your home folder.

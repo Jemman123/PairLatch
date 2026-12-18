@@ -59,6 +59,46 @@ public class Vote
     }
 }
 
+public class TransferSnapshot
+{
+    public int version, queued;
+    public long updated;
+    public string[] session;
+    public TransferRow[] rows;
+}
+
+public class TransferRow
+{
+    public string direction, name, state, arrived;
+    public long size, copied;
+
+    public bool Valid()
+    {
+        return (direction == "To-Mac" || direction == "To-Windows") &&
+               !String.IsNullOrEmpty(name) && Encoding.UTF8.GetByteCount(name) <= 255 &&
+               (state == "queued" || state == "transferring" || state == "arrived") &&
+               copied >= 0 && copied <= size;
+    }
+
+    public int Percent
+    {
+        get { return size == 0 ? 100 : (int)(100.0 * copied / size); }
+    }
+
+    public string Activity()
+    {
+        if (state == "transferring")
+            return copied == size ? "Verifying…" : "Transferring · " + Math.Min(99, Percent) + "%";
+        if (state == "arrived")
+        {
+            DateTimeOffset time;
+            return DateTimeOffset.TryParse(arrived, out time)
+                ? "Arrived · " + time.ToLocalTime().ToString("g") : "Arrived";
+        }
+        return "Queued";
+    }
+}
+
 class PanelApp : Form
 {
     static string Dir = AppDomain.CurrentDomain.BaseDirectory,
@@ -73,6 +113,12 @@ class PanelApp : Form
     bool intent, background;
     Label state, heading, description, foot;
     Button primary, decline, sw;
+    Label transferSummary;
+    ProgressBar transferBar;
+    ListView transferList;
+    string lastTransferDisplay;
+    static readonly JavaScriptSerializer TransferCodec =
+        new JavaScriptSerializer() { MaxJsonLength = 65536, RecursionLimit = 8 };
     NotifyIcon tray;
     Process worker;
     long next = 0;
@@ -98,7 +144,7 @@ class PanelApp : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(502, 511);
+        ClientSize = new Size(502, 708);
         MakeLabel("PairLatch", 64, 14, 184, 38, 21, true);
         state = MakeLabel("", 254, 16, 222, 38, 13, true);
         state.TextAlign = ContentAlignment.MiddleRight;
@@ -121,7 +167,28 @@ class PanelApp : Form
         foot.ForeColor = Quiet;
         MakeButton("Open outbox", 26, 400, 218, 41, Card, delegate { OpenFolder("To-Mac"); });
         MakeButton("Open inbox", 258, 400, 218, 41, Card, delegate { OpenFolder("To-Windows"); });
-        MakeButton("Setup and diagnostics", 26, 451, 450, 39, Card, ShowSetup);
+        MakeLabel("File transfers", 26, 454, 140, 24, 16, true);
+        transferSummary = MakeLabel("", 168, 454, 308, 24, 12, false);
+        transferSummary.TextAlign = ContentAlignment.MiddleRight;
+        transferSummary.ForeColor = Quiet;
+        transferBar = new ProgressBar()
+        {
+            Bounds = new Rectangle(26, 483, 450, 9), Visible = false,
+            AccessibleName = "File transfer progress", Maximum = 100
+        };
+        Controls.Add(transferBar);
+        transferList = new ListView()
+        {
+            Bounds = new Rectangle(26, 479, 450, 155), View = View.Details,
+            BackColor = Card, ForeColor = Color.White, BorderStyle = BorderStyle.None,
+            FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            AccessibleName = "File transfer queue and arrivals", ShowItemToolTips = true
+        };
+        transferList.Columns.Add("File", 155);
+        transferList.Columns.Add("Direction", 62);
+        transferList.Columns.Add("Status", 210);
+        Controls.Add(transferList);
+        MakeButton("Setup and diagnostics", 26, 648, 450, 39, Card, ShowSetup);
         tray = new NotifyIcon() { Icon = Icon, Text = "PairLatch", Visible = true };
         tray.MouseClick += delegate(object sender, MouseEventArgs e)
         {
@@ -359,6 +426,68 @@ class PanelApp : Form
             foot.Text = "Could not change state. Check folder access.";
         }
     }
+    void RefreshTransfers(string current, Vote mine, Vote peer, bool unpaired)
+    {
+        string raw = "";
+        TransferSnapshot snapshot = null;
+        try
+        {
+            var file = new FileInfo(Path.Combine(ControlDir, "transfer-progress.json"));
+            if (!unpaired && file.Exists && file.Length <= 65536 &&
+                (file.Attributes & FileAttributes.ReparsePoint) == 0)
+            {
+                raw = File.ReadAllText(file.FullName);
+                snapshot = TransferCodec.Deserialize<TransferSnapshot>(raw);
+                if (snapshot == null || snapshot.version != 1 || snapshot.queued < 0 ||
+                    snapshot.rows == null || snapshot.rows.Length > 71)
+                    snapshot = null;
+            }
+        }
+        catch (IOException) { snapshot = null; }
+        catch (UnauthorizedAccessException) { snapshot = null; }
+        catch (ArgumentException) { snapshot = null; }
+        catch (InvalidOperationException) { snapshot = null; }
+        long now = Vote.Now();
+        bool live = current == "on" && snapshot != null && mine != null && peer != null &&
+                    snapshot.updated >= now - 35 && snapshot.updated <= now + 15 &&
+                    snapshot.session != null && snapshot.session.Length == 2 &&
+                    snapshot.session[0] == mine.id && snapshot.session[1] == peer.id;
+        string display = current + "|" + live + "|" + (snapshot == null ? "" : raw);
+        if (display == lastTransferDisplay)
+            return;
+        lastTransferDisplay = display;
+        transferSummary.Text = live ? snapshot.queued + " queued"
+            : (current == "on" ? "Checking for file transfers…" : "Turn on sync to check the queue.");
+        var active = (TransferRow)null;
+        int first = transferList.TopItem == null ? 0 : transferList.TopItem.Index;
+        transferList.BeginUpdate();
+        transferList.Items.Clear();
+        if (snapshot != null)
+        {
+            foreach (TransferRow row in snapshot.rows)
+            {
+                if (row == null || !row.Valid() || (!live && row.state != "arrived"))
+                    continue;
+                var item = new ListViewItem(row.name) { ToolTipText = row.name };
+                item.SubItems.Add(row.direction == "To-Mac" ? "To Mac" : "From Mac");
+                item.SubItems.Add(row.Activity());
+                transferList.Items.Add(item);
+                if (row.state == "transferring")
+                    active = row;
+            }
+        }
+        if (first > 0 && first < transferList.Items.Count)
+            transferList.TopItem = transferList.Items[first];
+        transferList.EndUpdate();
+        transferBar.Visible = active != null;
+        transferList.SetBounds(26, active != null ? 497 : 479, 450, active != null ? 137 : 155);
+        if (active != null)
+        {
+            transferBar.Value = active.Percent;
+            transferBar.AccessibleDescription = active.name + " · " + active.Activity();
+        }
+    }
+
     void UpdateState()
     {
         try
@@ -393,6 +522,7 @@ class PanelApp : Form
                 long left = Math.Max(0, 300 - t + (current == "waiting" ? a.at : b.at));
                 foot.Text = "Request expires in " + left / 60 + ":" + (left % 60).ToString("00");
             }
+            RefreshTransfers(current, a, b, unpaired);
             if (mode == current && pair == key)
                 return;
             mode = current;
@@ -465,6 +595,13 @@ class PanelApp : Form
             var a = new Vote() { action = "ask", target = b.id };
             var yes = new Vote() { action = "yes", target = a.id, prior = b.id };
             var t = Vote.Now();
+            var progress = TransferCodec.Deserialize<TransferRow>(
+                "{\"direction\":\"To-Mac\",\"name\":\"fixture.txt\",\"state\":\"transferring\",\"size\":200,\"copied\":100}");
+            if (!progress.Valid() || progress.Percent != 50 || !progress.Activity().EndsWith("50%"))
+                return 1;
+            progress.copied = 200;
+            if (!progress.Activity().StartsWith("Verifying"))
+                return 1;
             return Vote.Mode(b, a, t) == "incoming" && Vote.Mode(a, b, t) == "waiting" &&
                            Vote.Mode(yes, a, t) == "on" && Vote.Mode(a, yes, t) == "on" &&
                            Vote.Mode(new Vote(), yes, t) == "off" && Vote.Mode(a, new Vote(), t) == "off"
