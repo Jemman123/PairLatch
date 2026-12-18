@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 [assembly:AssemblyTitle("PairLatch")]
 [assembly:AssemblyProduct("PairLatch")]
 [assembly:AssemblyDescription("PairLatch")]
-[assembly:AssemblyVersion("0.1.0.0")]
+[assembly:AssemblyVersion("0.2.0.0")]
 
 public class Vote
 {
@@ -96,7 +96,7 @@ class PanelApp : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(502, 466);
+        ClientSize = new Size(502, 511);
         MakeLabel("PairLatch", 64, 14, 184, 38, 21, true);
         state = MakeLabel("", 254, 16, 222, 38, 13, true);
         state.TextAlign = ContentAlignment.MiddleRight;
@@ -119,6 +119,7 @@ class PanelApp : Form
         foot.ForeColor = Quiet;
         MakeButton("Open outbox", 26, 400, 218, 41, Card, delegate { OpenFolder("To-Mac"); });
         MakeButton("Open inbox", 258, 400, 218, 41, Card, delegate { OpenFolder("To-Windows"); });
+        MakeButton("Setup and diagnostics", 26, 451, 450, 39, Card, ShowSetup);
         tray = new NotifyIcon() { Icon = Icon, Text = "PairLatch", Visible = true };
         tray.MouseClick += delegate(object sender, MouseEventArgs e)
         {
@@ -128,6 +129,7 @@ class PanelApp : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open PairLatch", null, delegate { Reveal(); });
         menu.Items.Add("Turn off sync", null, delegate { TurnOff(); });
+        menu.Items.Add("Setup and diagnostics", null, delegate { ShowSetup(); });
         menu.Items.Add("Quit PairLatch", null, delegate { ExitPanel(); });
         tray.ContextMenuStrip = menu;
         FormClosing += delegate(object sender, FormClosingEventArgs e)
@@ -257,6 +259,11 @@ class PanelApp : Form
     {
         Process.Start("explorer.exe", "\"" + Path.Combine(Root, name) + "\"");
     }
+    void ShowSetup()
+    {
+        using (var setup = new Setup(Dir, TurnOff))
+            setup.ShowDialog(this);
+    }
     void Reveal()
     {
         Show();
@@ -337,7 +344,9 @@ class PanelApp : Form
                     UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Dir
                 });
             }
-            string current = Vote.Mode(a, b, t), key = a.id + (b == null ? "" : b.id);
+            bool unpaired = File.Exists(Path.Combine(ControlDir, "unpaired"));
+            string current = unpaired ? "offline" : Vote.Mode(a, b, t);
+            string key = a.id + (b == null || unpaired ? "" : b.id);
             if (current == "waiting" || current == "incoming")
             {
                 long left = Math.Max(0, 300 - t + (current == "waiting" ? a.at : b.at));

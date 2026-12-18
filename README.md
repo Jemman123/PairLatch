@@ -2,7 +2,7 @@
 
 I wanted to be able to drop a file on my Mac and have it show up on my Windows PC, and do the same thing going the other way. I also wanted to be able to turn it off from either computer. That's where PairLatch came from.
 
-**v0.1.0 is a source preview for one Mac and one Windows PC on a trusted network.** You'll need to build both apps and set up SFTP once. There isn't an installer yet.
+**v0.2.0 is a source preview for one Mac and one Windows PC on a trusted network.** I added guided SFTP pairing and separate setup commands for both apps.
 
 ## How it works
 

@@ -1,5 +1,11 @@
 # PairLatch releases
 
+## v0.2.0 · Guided pairing preview
+
+- I added setup and diagnostics to both native apps.
+- I added a Windows transfer key and Mac host pin flow that verifies the fingerprint directly against the Mac.
+- I added optional sign-in startup and local unpair controls. Remove the PC’s authorized key on the Mac to revoke SSH access.
+
 ## v0.1.0 · Source preview
 
 - Request transfers from either computer, accept or decline on the other, and stop from either side.

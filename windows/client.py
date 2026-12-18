@@ -43,14 +43,18 @@ def digest_local(path):
         return hashlib.file_digest(data, "sha256").hexdigest()
 
 
-def settings():
-    path = LOCAL / "connection.json"
+class Unpaired(ValueError):
+    pass
+
+
+def read_settings(path):
     if not direct_local(path, stat.S_ISREG) or path.stat().st_size > 2048:
         raise ValueError("Expected a small local settings file")
     record = json.loads(path.read_text(encoding="utf-8-sig"))
-    if type(record) is not dict or set(record) != {"host", "user"}:
-        raise ValueError("Use just host and user")
-    host, user = record["host"], record["user"]
+    return record
+
+
+def endpoint(host, user):
     if not isinstance(host, str) or not re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host
     ):
@@ -62,16 +66,44 @@ def settings():
     return host, user
 
 
+def settings():
+    record = read_settings(LOCAL / "connection.json")
+    if type(record) is not dict or set(record) != {"host", "user"}:
+        raise ValueError("Use just host and user")
+    return endpoint(record["host"], record["user"])
+
+
+def enabled(control=None):
+    marker = (control if control is not None else LOCAL / ".pairlatch") / "unpaired"
+    if marker.exists() or marker.is_symlink():
+        raise Unpaired()
+
+
 @contextmanager
 def connect():
     global REMOTE
-    host, user = settings()
-    known = LOCAL / "known_hosts"
-    key = Path.home() / ".ssh" / "pairlatch_ed25519"
-    if not all(direct_local(p, stat.S_ISREG) for p in (known, key)):
-        raise ValueError("Expected regular files for SSH setup")
+    enabled()
+    root = LOCAL / ".pairlatch"
+    guided = root / "connection.json"
     with paramiko.SSHClient() as ssh:
-        ssh.load_host_keys(str(known))
+        if guided.exists() or guided.is_symlink():
+            from pairing import public_key
+
+            record = read_settings(guided)
+            if type(record) is not dict or set(record) != {"host", "user", "key"}:
+                raise ValueError("Invalid guided pairing")
+            host, user = endpoint(record["host"], record["user"])
+            ssh.get_host_keys().add(host, "ssh-ed25519", public_key(record["key"]))
+            key = root / "windows-transfer.key"
+        else:
+            host, user = settings()
+            known = LOCAL / "known_hosts"
+            if not direct_local(known, stat.S_ISREG):
+                raise ValueError("Expected regular host pin file")
+            ssh.load_host_keys(str(known))
+            key = Path.home() / ".ssh" / "pairlatch_ed25519"
+        if not direct_local(key, stat.S_ISREG):
+            raise ValueError("Expected a regular transfer key")
         ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
         pins = ssh.get_host_keys().lookup(host)
         if not pins or set(pins.keys()) != {"ssh-ed25519"}:

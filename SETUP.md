@@ -8,6 +8,17 @@ This preview is for two trusted computers on a private network. Use a Mac accoun
 
 The source builds target macOS 14 or newer with Xcode Command Line Tools and 64-bit Windows with .NET Framework 4.8, Windows PowerShell, OpenSSH Client and Python 3.13. Extract the source on both computers in an ordinary local folder outside the exchange. Run commands from the repository root.
 
+## Guided setup
+
+On the Mac, run `sh mac/setup.sh` and open `mac/build/PairLatch.app`. On Windows, run `.\windows\setup.ps1` and open `windows\PairLatch.exe`. Choose **Setup and diagnostics** in both apps.
+
+1. On macOS, enable Remote Login for the intended limited account. Enter the hostname or LAN IPv4 address shown in Sharing. Copy the pairing details to Windows.
+2. On Windows, paste the details and enter the SHA-256 fingerprint shown directly on the Mac. Choose **Verify and create transfer key**.
+3. Append the resulting restricted public key line to the Mac account's `~/.ssh/authorized_keys`, following the permission and preservation instructions in [step 3 below](#3-create-a-dedicated-transfer-key-on-windows). Choose **Check connection** on Windows. A successful check only verifies access. In the main window, request sync and accept it on the other computer.
+4. Enable **Open PairLatch at sign-in** on either device if you want it to start automatically. To retire a pair, turn off sync on both devices, use **Unpair**, then remove only the corresponding public key line from that Mac account. Review any Remote Login changes separately.
+
+The manual setup below still works for an existing v0.1.0 pair. Guided pairing takes precedence over the old Windows pin once saved. Use the existing connection as is or turn transfers off before setting up a replacement.
+
 ## 1. Build and open the Mac app
 
 ```sh

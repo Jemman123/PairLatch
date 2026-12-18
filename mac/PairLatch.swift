@@ -72,6 +72,11 @@ class Exchange: ObservableObject {
   var shown = ""
   var popup: (() -> Void)?
   func refresh() {
+    if FileManager.default.fileExists(atPath: unpaired.path) {
+      current = .offline
+      hasIntent = false
+      return
+    }
     var a = Record.load(mine) ?? Record()
     let t = clockNow
     if t - a.live >= 8 || a.live > t || Record.load(mine) == nil {
@@ -103,6 +108,11 @@ class Exchange: ObservableObject {
       error = false
       refresh()
     } catch { self.error = true }
+  }
+  func unpair() throws {
+    try Record().store()
+    try Data().write(to: unpaired, options: .atomic)
+    refresh()
   }
   func request(_ accept: Bool) {
     guard let a = Record.load(mine), let b = Record.load(peer), pair == a.id + b.id,
@@ -155,6 +165,7 @@ class Exchange: ObservableObject {
 }
 struct Panel: View {
   @ObservedObject var model: Exchange
+  @State private var setup = false
   func device(_ icon: String, _ label: String) -> some View {
     VStack(spacing: 7) {
       Image(systemName: icon).font(.system(size: 29))
@@ -254,8 +265,9 @@ struct Panel: View {
         folder("Open outbox", "To-Windows")
         folder("Open inbox", "To-Mac")
       }
+      Button("Setup and diagnostics") { setup = true }
     }.padding(25).frame(width: 484).background(base).foregroundStyle(.white).preferredColorScheme(
-      .dark)
+      .dark).sheet(isPresented: $setup) { SetupPanel(model: model) }
   }
 }
 class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -333,6 +345,9 @@ class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     return true
   }
 }
+@main
+struct PairLatchApp {
+  static func main() {
 if CommandLine.arguments.contains("--self-test") {
   let a = Record()
   let b = Record()
@@ -350,4 +365,6 @@ if CommandLine.arguments.contains("--self-test") {
   app.delegate = delegate
   app.setActivationPolicy(.accessory)
   app.run()
+}
+  }
 }

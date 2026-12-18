@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import client
 import paramiko
 from consent import prepare, read, valid, view, write
+from pairing import diagnostic
 
 BASE = client.LOCAL
 CONTROL = BASE / ".pairlatch"
@@ -230,6 +231,8 @@ class Gate:
         self.session = None
 
     def exchange(self):
+        if (CONTROL / "unpaired").exists():
+            raise Halt
         sftp = self.sftp
         if (
             not stat.S_ISDIR(sftp.lstat(self.remote).st_mode)
@@ -323,7 +326,7 @@ def worker():
         ) as error:
             status(
                 "Reconnecting",
-                error=type(error).__name__,
+                error=diagnostic(error),
                 retry_seconds=delay,
                 **totals,
             )
