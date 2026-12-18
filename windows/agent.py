@@ -168,17 +168,25 @@ class Bridge:
             self.remember(db, record, "in")
         return record
 
-    def receive(self):
+    def receive(self, report=False):
         self.ready()
         with closing(self.db()) as db:
             self.flush(db)
+            held = []
             for entry in sorted((self.spool / "in").glob("*.msg")):
+                if db.execute("SELECT 1 FROM messages WHERE id = ?", (entry.stem,)).fetchone():
+                    continue
                 try:
                     self.ingest(entry, db)
                 except (OSError, ValueError, RecursionError, sqlite3.IntegrityError):
+                    if valid(TOKEN, entry.stem):
+                        held.append(entry.stem)
                     continue
-            return [json.loads(row["record"]) for row in db.execute(
-                "SELECT record FROM messages WHERE direction = 'in' ORDER BY rowid")]
+            rows = db.execute("SELECT record, delivery FROM messages WHERE direction = 'in' ORDER BY rowid")
+            if report:
+                return {"messages": [dict(json.loads(row["record"]), delivery=row["delivery"]) for row in rows],
+                        "held": held}
+            return [json.loads(row["record"]) for row in rows]
 
     def deliver(self, message_id, codex=Codex):
         self.ready()
@@ -221,7 +229,7 @@ def main():
         elif args.command == "link":
             bridge.link(args.address, args.peer, args.cwd, args.thread, args.binary, args.codex_home)
         elif args.command == "inbox":
-            print(json.dumps(bridge.receive(), ensure_ascii=True, indent=2))
+            print(json.dumps(bridge.receive(report=True), ensure_ascii=True, indent=2))
         elif args.command == "deliver":
             bridge.deliver(args.target)
         elif args.command in ("send", "reply"):

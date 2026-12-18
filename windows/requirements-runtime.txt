@@ -1,0 +1,8 @@
+-r requirements.txt
+-r requirements-agent.txt
+bcrypt==5.1.0
+cffi==2.0.0
+cryptography==51.0.1
+invoke==3.0.3
+pycparser==3.0
+PyNaCl==1.6.2

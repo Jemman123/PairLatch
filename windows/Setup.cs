@@ -113,7 +113,7 @@ sealed class Setup : Form
     string Run(string request)
     {
         using (var process = Process.Start(new ProcessStartInfo {
-            FileName = Path.Combine(directory, @".venv\Scripts\python.exe"),
+            FileName = PanelApp.RuntimePython(directory),
             Arguments = "-B -I \"" + Path.Combine(directory, "pairing.py") + "\"",
             WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,

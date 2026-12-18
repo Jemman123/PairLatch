@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d "$PWD/build/check.XXXXXXXX")
+mkdir "$tmp/volume" "$tmp/Applications" "$tmp/exchange"
+printf 'synthetic file\n' > "$tmp/exchange/preserve.txt"
+hdiutil attach -readonly -nobrowse -mountpoint "$tmp/volume" build/PairLatch-macOS.dmg
+trap 'hdiutil detach "$tmp/volume"' EXIT
+app="$tmp/Applications/PairLatch.app"
+ditto "$tmp/volume/PairLatch.app" "$app"
+codesign --verify --strict "$app"
+"$app/Contents/MacOS/PairLatch" --self-test
+# Simulate replacing an older bundle while the exchange is outside Applications.
+mv "$app" "$tmp/previous.app"
+ditto "$tmp/volume/PairLatch.app" "$app"
+"$app/Contents/MacOS/PairLatch" --self-test
+mv "$app" "$tmp/removed.app"
+test ! -e "$app"
+test "$(cat "$tmp/exchange/preserve.txt")" = "synthetic file"

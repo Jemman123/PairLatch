@@ -6,11 +6,11 @@ This preview is for two trusted computers on a private network. Use a Mac accoun
 
 **Understand the key before enabling Remote Login.** The key below limits that login to SFTP, but it can still access files available to the Mac account outside the exchange folder. An app switch can't revoke the key. Both devices can modify control records. Only pair devices you control. Keep private keys, credentials and sensitive folders out of the exchange. Don't forward a port on your router.
 
-The source builds target macOS 14 or newer with Xcode Command Line Tools and 64-bit Windows with .NET Framework 4.8, Windows PowerShell, OpenSSH Client and Python 3.13. Extract the source on both computers in an ordinary local folder outside the exchange. Run commands from the repository root.
+For installers, see [Install PairLatch](INSTALL.md). To build from source, use macOS 14 or newer with Xcode Command Line Tools or 64-bit Windows with .NET Framework 4.8, Windows PowerShell, OpenSSH Client and Python 3.13. Extract the source in an ordinary local folder outside the exchange. Run source commands from the repository root.
 
 ## Guided setup
 
-On the Mac, run `sh mac/setup.sh` and open `mac/build/PairLatch.app`. On Windows, run `.\windows\setup.ps1` and open `windows\PairLatch.exe`. Choose **Setup and diagnostics** in both apps.
+Choose **Setup and diagnostics** in both apps. For source builds, run `sh mac/setup.sh` and open `mac/build/PairLatch.app` on the Mac. Run `.\windows\setup.ps1` and open `windows\PairLatch.exe` on Windows.
 
 1. On macOS, enable Remote Login for the intended limited account. Enter the hostname or LAN IPv4 address shown in Sharing. Copy the pairing details to Windows.
 2. On Windows, paste the details and enter the SHA-256 fingerprint shown directly on the Mac. Choose **Verify and create transfer key**.
@@ -116,4 +116,4 @@ python -m pip install -r windows/requirements.txt
 python -B -m unittest discover -s windows -v
 ```
 
-On Windows replace `python` with `.\windows\.venv\Scripts\python.exe` if the environment isn't active. The tests use temporary files. Four tests also use the Mac's OpenSSH SFTP subsystem over a local socket pair, without a network listener or real account login. Those tests skip when the subsystem is unavailable. The native build scripts run separate consent checks.
+On Windows replace `python` with `.\windows\.venv\Scripts\python.exe` if the environment isn't active. The tests use temporary files. The OpenSSH cases use the local SFTP subsystem over private process pipes without a network listener or user login. They skip when the subsystem is unavailable. The native build scripts run separate consent checks.

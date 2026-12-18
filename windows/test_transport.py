@@ -2,7 +2,6 @@
 
 import importlib.util
 import os
-import socket
 import subprocess
 import sys
 import tempfile
@@ -12,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import client
+import pair_mailbox
 import paramiko
 from consent import read, transition, write
 
@@ -23,6 +23,7 @@ class Local:
     chmod = staticmethod(os.chmod)
     remove = staticmethod(os.remove)
     posix_rename = staticmethod(os.replace)
+    listdir = staticmethod(os.listdir)
 
     def rename(self, a, b):
         if Path(b).exists():
@@ -130,7 +131,7 @@ class Integration(unittest.TestCase):
                 signature = (
                     self.t.local_file(p)
                     if sender == self.win
-                    else self.t.remote_file(self.s, str(p))
+                    else self.t.remote_file(self.s, f"{self.t.client.REMOTE}/{folder}/{p.name}")
                 )
                 with self.assertRaises(self.t.Halt):
                     self.t.transfer(self.s, folder, p.name, signature, check)
@@ -154,31 +155,71 @@ class Integration(unittest.TestCase):
                 (folder / "link.txt").symlink_to(folder / "draft.part")
         self.assertEqual(self.t.scan(self.s, {}, self.totals, self.g.check), {})
 
+    def test_mailbox_relay_respects_two_sided_consent(self):
+        local = self.win / ".pairlatch/messages"
+        remote = self.mac / ".pairlatch/messages"
+        for spool in (local, remote):
+            for folder in ("in", "out"):
+                (spool / folder).mkdir(parents=True)
+        name = "a" * 32 + ".msg"
+        other = "b" * 32 + ".msg"
+        (local / "out" / name).write_bytes(b"synthetic windows message")
+        (remote / "out" / other).write_bytes(b"synthetic mac message")
+        (remote / "in" / name).write_bytes(b"existing")
 
-class Pipe(socket.socket):
-    """Give Paramiko a local socket with a channel label for logging."""
+        def relay():
+            pair_mailbox.relay(self.s, self.t.CONTROL, self.g.remote, self.g.check)
+
+        with self.assertRaises(self.t.Halt):
+            relay()
+        self.start(self.remote, self.local)
+        (remote / "disabled").touch()
+        relay()
+        self.assertFalse((local / "in" / other).exists())
+        (remote / "disabled").unlink()
+        relay()
+        self.assertEqual((remote / "in" / name).read_bytes(), b"existing")
+        self.assertEqual((local / "in" / other).read_bytes(), b"synthetic mac message")
+        self.assertTrue((local / "out" / name).exists())
+        self.assertFalse((remote / "out" / other).exists())
+        (remote / "in" / name).unlink()
+        relay()
+        self.assertEqual((remote / "in" / name).read_bytes(), b"synthetic windows message")
+        self.assertFalse((local / "out" / name).exists())
+
+
+class SubsystemPipe:
+    def __init__(self, process):
+        self.process = process
+
+    def send(self, data):
+        return self.process.stdin.write(data)
+
+    def recv(self, size):
+        return self.process.stdout.read(size)
 
     def get_name(self):
-        return "test"
+        return "local-openssh"
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.stdout.close()
 
 
-@unittest.skipUnless(
-    sys.platform == "darwin" and Path("/usr/libexec/sftp-server").is_file(),
-    "macOS OpenSSH subsystem",
-)
+SFTP_SERVER = (Path(os.environ.get("WINDIR", "C:/Windows")) / "System32/OpenSSH/sftp-server.exe"
+               if os.name == "nt" else Path("/usr/libexec/sftp-server"))
+
+
+@unittest.skipUnless(SFTP_SERVER.is_file(), "Local OpenSSH SFTP subsystem")
 class OpenSSH(Integration):
     """Speak real SFTP over a private socket pair. No SSH login, port or user data."""
 
     def setUp(self):
         super().setUp()
-        here, there = socket.socketpair()
-        with there:
-            server = subprocess.Popen(
-                ["/usr/libexec/sftp-server", "-d", str(self.mac)],
-                stdin=there,
-                stdout=there,
-                cwd=self.mac,
-            )
+        server = subprocess.Popen(
+            [str(SFTP_SERVER), "-d", "."], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            cwd=self.mac, bufsize=0, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
 
         def stop():
             try:
@@ -188,9 +229,8 @@ class OpenSSH(Integration):
                 server.wait()
 
         self.addCleanup(stop)
-        pipe = Pipe(fileno=here.detach())
-        pipe.settimeout(5)
-        self.addCleanup(pipe.close)
-        self.s = paramiko.SFTPClient(pipe)
+        self.s = paramiko.SFTPClient(SubsystemPipe(server))
         self.addCleanup(self.s.close)
+        self.t.client.REMOTE = self.s.normalize(".")
+        self.g = self.t.Gate(self.s)
         self.g = self.t.Gate(self.s)

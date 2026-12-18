@@ -115,9 +115,12 @@ def transfer(sftp, folder, name, fingerprint, check):
                 check(True)
                 if sha.hexdigest() != client.digest_local(tmp):
                     raise ValueError("Download verification failed")
-                # Windows rename fails if another writer won the race.
                 check(True)
-                tmp.rename(local)
+                if os.name == "nt":
+                    tmp.rename(local)
+                else:
+                    os.link(tmp, local)
+                    tmp.unlink()
                 temporary = False
             finally:
                 output.close()

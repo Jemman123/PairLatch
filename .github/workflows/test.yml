@@ -20,7 +20,21 @@ jobs:
       - run: python -m pip install -r windows/requirements.txt
       - run: python -B -m unittest discover -s windows -v
       - if: runner.os == 'macOS'
-        run: sh mac/build.sh
+        run: |
+          sh mac/package.sh
+          sh mac/test-package.sh
       - if: runner.os == 'Windows'
         shell: powershell
-        run: .\windows\build.ps1
+        run: |
+          .\windows\package.ps1
+          .\windows\test-package.ps1
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PairLatch-Windows-x64
+          path: windows/build/PairLatch-Windows-x64-Setup.exe
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PairLatch-macOS
+          path: mac/build/PairLatch-macOS.dmg

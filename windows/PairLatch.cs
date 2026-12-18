@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 [assembly:AssemblyTitle("PairLatch")]
 [assembly:AssemblyProduct("PairLatch")]
 [assembly:AssemblyDescription("PairLatch")]
-[assembly:AssemblyVersion("0.4.0.0")]
+[assembly:AssemblyVersion("1.0.0.0")]
 
 public class Vote
 {
@@ -139,6 +139,8 @@ class PanelApp : Form
                 e.Cancel = true;
                 Hide();
             }
+            else
+                StopWorker();
         };
         clock.Interval = 650;
         clock.Tick += delegate
@@ -275,9 +277,18 @@ class PanelApp : Form
     {
         clock.Stop();
         tray.Dispose();
+        StopWorker();
+        Application.Exit();
+    }
+    void StopWorker()
+    {
         if (worker != null && !worker.HasExited)
             worker.Kill();
-        Application.Exit();
+    }
+    internal static string RuntimePython(string directory)
+    {
+        string bundled = Path.Combine(directory, @"runtime\python.exe");
+        return File.Exists(bundled) ? bundled : Path.Combine(directory, @".venv\Scripts\python.exe");
     }
     void TurnOff()
     {
@@ -339,7 +350,7 @@ class PanelApp : Form
             if ((worker == null || worker.HasExited) && t >= next)
             {
                 next = t + 10;
-                string py = Path.Combine(Dir, @".venv\Scripts\python.exe");
+                string py = RuntimePython(Dir);
                 worker = Process.Start(new ProcessStartInfo(py, "-B -I \"" + Path.Combine(Dir, "transport.py") + "\"") {
                     UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Dir
                 });
@@ -431,6 +442,7 @@ class PanelApp : Form
                        : 1;
         }
         bool first;
+        using (var installed = new Mutex(false, @"Local\PairLatchInstalled"))
         using (var signal =
                    new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PairLatchPreviewMain", out first))
         {

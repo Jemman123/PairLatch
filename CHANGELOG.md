@@ -1,5 +1,11 @@
 # PairLatch releases
 
+## 1.0 release candidate
+
+- I added a per-user Windows installer with an embedded Python runtime and a universal macOS disk image.
+- I added package checks and extended the transfer tests to use the Windows and Mac OpenSSH subsystems when available.
+- I documented installing, upgrading, and uninstalling while keeping the exchange files.
+
 ## v0.4.0 · Automatic reply preview
 
 - I added separately enabled wake and reply settings, plus per-link model choices from the Codex catalog.
