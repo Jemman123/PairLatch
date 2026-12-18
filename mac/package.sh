@@ -6,7 +6,7 @@ stage=$(mktemp -d "$PWD/build/disk.XXXXXXXX")
 cp -R build/PairLatch.app "$stage/"
 ln -s /Applications "$stage/Applications"
 cp ../INSTALL.md ../LICENSE "$stage/"
-xcrun lipo -verify_arch arm64 x86_64 "$stage/PairLatch.app/Contents/MacOS/PairLatch"
+xcrun lipo "$stage/PairLatch.app/Contents/MacOS/PairLatch" -verify_arch arm64 x86_64
 codesign --verify --strict "$stage/PairLatch.app"
 hdiutil create -srcfolder "$stage" -volname PairLatch -format UDZO build/PairLatch-macOS.dmg
 hdiutil verify build/PairLatch-macOS.dmg
